@@ -343,6 +343,36 @@ test("a foreign service fingerprint releases the port from a detected Maya", asy
   assert.notEqual(probe.backendType, "strata");
 });
 
+function mayaMetrics() {
+  const body = metrics();
+  delete body.live.parallel;
+  delete body.live.slots;
+  return body;
+}
+
+function setupMayaCapacity(status) {
+  const { probe } = setupMaya(() => response(status));
+  const inner = probe._fetch;
+  probe._fetch = async (url, ...rest) =>
+    (new URL(url).pathname === "/metrics" ? response(mayaMetrics()) : inner(url, ...rest));
+  return probe;
+}
+
+test("Maya capacity comes from /v1/status concurrency when /metrics omits it", async () => {
+  const snap = await setupMayaCapacity({ service: "maya", concurrency: { serving: 4, requested: 4 } }).probe();
+  assert.equal(snap.backend, "strata");
+  assert.equal(snap.slotsTotal, 4);
+  assert.equal(snap.slotsActive, 0);
+});
+
+test("Maya without a usable advertised concurrency keeps the single-slot fallback", async () => {
+  for (const status of [{ service: "maya" }, { service: "maya", concurrency: { serving: 0 } },
+    { service: "maya", concurrency: { serving: "4" } }, { service: "maya", concurrency: null }]) {
+    const snap = await setupMayaCapacity(status).probe();
+    assert.equal(snap.slotsTotal, 1, JSON.stringify(status));
+  }
+});
+
 test("engines with foreign health shapes are never probed on /v1/status", async () => {
   for (const health of [{ status: "ok" }, { ok: true, busy: false }, {},
     { service: "strata", status: "ok", loaded: true, max_context: 262144 }, ["x"], null]) {

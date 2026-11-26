@@ -201,6 +201,7 @@ export class LlmProbe {
     // State
     this.backendType = null; // 'vllm' | 'llama.cpp' | 'sglang' | 'lmstudio' | 'ollama' | 'ds4' | 'exl3' | 'q27' | 'tensorfold' | 'ninfer' | 'freetoken' | 'radiance' | 'strata' | 'flare' | 'pico' | 'llama-swap' | null
     this.serverIsOpenAI = null; // true = OpenAI-compatible
+    this.advertisedSlots = null;
     /** Whether /v1/models (or /slots) answered without credentials. null = unknown. */
     this.authOpen = null;
     this.stepId = 0;
@@ -608,6 +609,7 @@ export class LlmProbe {
     this._dropEngineProbe();
     this.serverIsOpenAI = null;
     this.backendType = null;
+    this.advertisedSlots = null;
     this.authOpen = null;
     this.modelId = null;
     this.modelPath = null;
@@ -734,6 +736,8 @@ export class LlmProbe {
             } catch {}
           }
           if (health?.service === "strata" || health?.service === "maya") {
+            const serving = health.concurrency?.serving;
+            this.advertisedSlots = Number.isInteger(serving) && serving > 0 ? serving : null;
             this.serverIsOpenAI = true;
             this.backendType = "strata";
             return;
@@ -2361,7 +2365,7 @@ export class LlmProbe {
     const decoding = slots.filter((s) => s?.state === "decoding");
     const occupied = reading.length + decoding.length;
     const capacity = nonnegative(live.parallel);
-    this.slotsTotal = capacity > 0 ? capacity : slots.length || 1;
+    this.slotsTotal = capacity > 0 ? capacity : slots.length || this.advertisedSlots || 1;
     this.slotsActive = slots.length > 0 ? occupied : (live.state === "reading" || live.state === "generating" ? 1 : 0);
     this.requestsRunning = nonnegative(live.running) ?? this.slotsActive;
     // FIFO queued, engine waiting and admitting are different/overlapping
