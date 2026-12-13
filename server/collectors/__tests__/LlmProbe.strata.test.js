@@ -343,18 +343,19 @@ test("a foreign service fingerprint releases the port from a detected Maya", asy
   assert.notEqual(probe.backendType, "strata");
 });
 
-function mayaMetrics() {
-  const body = metrics();
+function mayaMetrics(live = {}) {
+  const body = metrics(live);
   delete body.live.parallel;
   delete body.live.slots;
+  if (!Object.hasOwn(live, "running")) delete body.live.running;
   return body;
 }
 
-function setupMayaCapacity(status) {
+function setupMayaCapacity(status, live = {}) {
   const { probe } = setupMaya(() => response(status));
   const inner = probe._fetch;
   probe._fetch = async (url, ...rest) =>
-    (new URL(url).pathname === "/metrics" ? response(mayaMetrics()) : inner(url, ...rest));
+    (new URL(url).pathname === "/metrics" ? response(mayaMetrics(live)) : inner(url, ...rest));
   return probe;
 }
 
@@ -371,6 +372,64 @@ test("Maya without a usable advertised concurrency keeps the single-slot fallbac
     const snap = await setupMayaCapacity(status).probe();
     assert.equal(snap.slotsTotal, 1, JSON.stringify(status));
   }
+});
+
+test("Maya active slot count comes from /metrics live.active while generating or reading", async () => {
+  const status = { service: "maya", concurrency: { serving: 4, requested: 4 } };
+  const gen = await setupMayaCapacity(status, { state: "generating", active: 3, tok_s: 80 }).probe();
+  assert.equal(gen.backend, "strata");
+  assert.equal(gen.slotsTotal, 4);
+  assert.equal(gen.slotsActive, 3);
+  assert.equal(gen.requestsRunning, 3);
+  assert.equal(gen.decodeActive, true);
+  assert.equal(gen.generationTps, 80);
+
+  const read = await setupMayaCapacity(status, { state: "reading", active: 2, prefill_tok_s_mean: 500 }).probe();
+  assert.equal(read.slotsTotal, 4);
+  assert.equal(read.slotsActive, 2);
+  assert.equal(read.requestsRunning, 2);
+  assert.equal(read.prefillActive, true);
+  assert.equal(read.prefillTps, 500);
+});
+
+test("Maya idle and unloaded states ignore a stale live.active count", async () => {
+  const status = { service: "maya", concurrency: { serving: 4, requested: 4 } };
+  const idle = await setupMayaCapacity(status, { state: "idle", active: 2 }).probe();
+  assert.equal(idle.slotsActive, 0);
+  assert.equal(idle.requestsRunning, 0);
+
+  const unloadedProbe = setupMayaCapacity(status, { state: "unloaded", active: 2 });
+  const unloaded = await unloadedProbe.probe();
+  assert.equal(unloaded.available, false);
+  assert.equal(unloaded.slotsActive, 0);
+  assert.equal(unloaded.requestsRunning, null);
+  assert.equal(unloadedProbe.slotsActive, 0);
+  assert.equal(unloadedProbe.requestsRunning, 0);
+});
+
+test("Maya without a usable live.active keeps the single-slot active fallback", async () => {
+  const status = { service: "maya", concurrency: { serving: 4, requested: 4 } };
+  for (const state of ["generating", "reading"]) {
+    for (const live of [{ state }, ...[undefined, null, 0, -1, 1.5, "3", NaN, Infinity].map((active) => ({ state, active }))]) {
+      const snap = await setupMayaCapacity(status, live).probe();
+      assert.equal(snap.slotsActive, 1, JSON.stringify(live));
+      assert.equal(snap.requestsRunning, 1, JSON.stringify(live));
+    }
+  }
+});
+
+test("Strata batch slots and live.running keep precedence over live.active", async () => {
+  const slots = [{ slot: 0, state: "decoding", tok_s: 20 }, ...idleSlots().slice(1)];
+  const batch = await setup(metrics({ state: "generating", running: 1, active: 3, slots, tok_s: 20 })).probe.probe();
+  assert.equal(batch.slotsActive, 1);
+  assert.equal(batch.requestsRunning, 1);
+
+  const running = await setupMayaCapacity(
+    { service: "maya", concurrency: { serving: 4, requested: 4 } },
+    { state: "generating", active: 3, running: 2 },
+  ).probe();
+  assert.equal(running.slotsActive, 3);
+  assert.equal(running.requestsRunning, 2);
 });
 
 test("engines with foreign health shapes are never probed on /v1/status", async () => {

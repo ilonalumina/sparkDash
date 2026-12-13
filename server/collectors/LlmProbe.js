@@ -2366,7 +2366,8 @@ export class LlmProbe {
     const occupied = reading.length + decoding.length;
     const capacity = nonnegative(live.parallel);
     this.slotsTotal = capacity > 0 ? capacity : slots.length || this.advertisedSlots || 1;
-    this.slotsActive = slots.length > 0 ? occupied : (live.state === "reading" || live.state === "generating" ? 1 : 0);
+    const active = Number.isInteger(live.active) && live.active > 0 ? live.active : 1;
+    this.slotsActive = slots.length > 0 ? occupied : (live.state === "reading" || live.state === "generating" ? active : 0);
     this.requestsRunning = nonnegative(live.running) ?? this.slotsActive;
     // FIFO queued, engine waiting and admitting are different/overlapping
     // populations; adding them would double-count waiting requests.
