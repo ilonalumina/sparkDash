@@ -10,6 +10,7 @@ Format: version sections are listed newest first.
 ## [Unreleased]
 
 ### Added
+- **ds41-serve is recognised and reports its own metrics.** The server of [ds41-fast](https://github.com/knapcio/ds41-fast) and [janght-cuda](https://github.com/jjang-ai/janght-cuda) was shown as a vLLM server at 0 tok/s, because its Prometheus series are named `ds41_*`. The card now shows live decode tok/s, running and queued requests, and draft acceptance. The server publishes no prompt-token counter and no slot total, so prefill reads “—” instead of 0 and no capacity is shown.
 - **Basalt LLM engine monitoring** from `/health` and OpenMetrics `/metrics` (rates, KV pool, cache hits, spec decoding, latencies, engine version, and short-request recovery). Thanks @PierpaoloPernici (#509, #519).
 - **REXL3 (`rexl3`) LLM engine monitoring** from Prometheus `/metrics` with exact `owned_by` classification ahead of reference `exl3`. Thanks @iromu (#526, #525).
 - **Lemonade Server (`lemonade`) LLM engine monitoring** from `lemonade_model_*` Prometheus counters and loaded-model tracking (#444, #480).

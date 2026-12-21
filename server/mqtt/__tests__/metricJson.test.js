@@ -165,6 +165,14 @@ test("an endpoint that answered but whose stats were unreadable publishes no rat
   }
 });
 
+test("ds41 has no prefill counter: decode is published, prefill is omitted", () => {
+  const snap = fullSnapshot();
+  Object.assign(snap.metrics.llm[0], { backend: "ds41", prefillTps: 0 });
+  const j = unitMetricJson({ snapshot: snap, collected: {}, collectedAt: {} });
+  assert.equal(j.llm[0].generation_tokens_per_second, 41.5);
+  assert.equal(j.llm[0].prefill_tokens_per_second, undefined);
+});
+
 test("the llm zero-output rule and an unavailable endpoint are honored", () => {
   const snap = fullSnapshot();
   snap.metrics.llm[0].totalOutputTokens = 0;

@@ -458,6 +458,10 @@ export class LlmProbe {
     this._ignisBase = null;
     /** Previous `infernix_prefill_tokens_total`, the baseline for the windowed prefill rate. */
     this.lastComputedPrefill = null;
+    /** ds41-serve: the last scrape's emitted-token counter; null until one is read. */
+    this._ds41Base = null;
+    /** Whether the current readings came from ds41-serve (see _syncDs41Readings). */
+    this._ds41Readings = false;
 
     this._consecutiveFailures = 0;
     this._lastDetectAt = 0;
@@ -588,6 +592,7 @@ export class LlmProbe {
 
       if (shouldDetect) {
         await this._detectServerType();
+        this._syncDs41Readings();
         this._lastDetectAt = Date.now();
       }
 
@@ -741,13 +746,23 @@ export class LlmProbe {
     this.installedModels = null;
     this.engineVersion = null;
     this._engineVersionAt = 0;
+    this.contextLength = null;
+    this.measurementValid = true;
+    this.measurementError = null;
+    this.lastProbeTime = 0;
+    this._llamaCppRouter = false;
+    this._ds41Readings = false;
+    this._resetReadings();
+  }
+
+  /** Clear every reading and counter baseline taken from the engine. */
+  _resetReadings() {
     this.generationTps = 0;
     this.prefillTps = 0;
     this.decodeActive = false;
     this.generationTpsSource = null;
     this.cachedPrefillTps = null;
     this.uncachedPrefillTps = null;
-    this.contextLength = null;
     this.gpuMemoryUtilization = null;
     this.slotsActive = 0;
     this.slotsTotal = 0;
@@ -793,19 +808,17 @@ export class LlmProbe {
     this.requestLatencySeconds = null;
     this.prefillP95Seconds = null;
     this.decodeP95Seconds = null;
-    this.measurementValid = true;
-    this.measurementError = null;
     this._seedNext = false;
     this._localsBase = null;
     this._splashBase = null;
     this._ignisBase = null;
     /** Previous `infernix_prefill_tokens_total`, the baseline for the windowed prefill rate. */
     this.lastComputedPrefill = null;
+    this._ds41Base = null;
     this.slotState.clear();
     this._mlxServeLive = null;
     this.lastTokenCounts = { input: 0, output: 0 };
     this._llamaCppSeconds = null;
-    this._llamaCppRouter = false;
     this._llamaCppLastGenTps = 0;
     this._llamaCppLastPrefillTps = 0;
     this._llamaCppLastSplit = { cached: 0, uncached: 0 };
@@ -815,7 +828,6 @@ export class LlmProbe {
     // `_tokenCountsSeeded` covers the poll after a failed read, which advances the
     // clock without applying anything — that is how lifetime totals used to be
     // reported as one interval's worth of tokens (#326).
-    this.lastProbeTime = 0;
     this._tokenCountsSeeded = false;
     this._tensorfoldSeeded = false;
     this._tensorfoldPrefillSeconds = null;
@@ -949,6 +961,7 @@ export class LlmProbe {
       this.backendType !== "exl3" &&
       this.backendType !== "rexl3" &&
       this.backendType !== "q27" &&
+      this.backendType !== "ds41" &&
       this.backendType !== "locals" &&
       this.backendType !== "splash" &&
       this.backendType !== "tensorfold" &&
@@ -1021,11 +1034,11 @@ export class LlmProbe {
 
   /**
    * Classify an OpenAI-compatible server: LM Studio, Ollama, ds4, SGLang,
-   * EXL3, rexl3, q27, TensorFold, FreeToken, Flare, Pico, or vLLM (default).
+   * EXL3, rexl3, q27, ds41-serve, TensorFold, FreeToken, Flare, Pico, or vLLM (default).
    * @param {unknown} ownedBy
    * @param {boolean} [flareCard] `/v1/models` carried Flare's `flare` object (its
    *   `owned_by` is the generic "local", so the card shape is the signal)
-   * @returns {Promise<"lmstudio" | "ollama" | "ds4" | "sglang" | "exl3" | "rexl3" | "q27" | "tensorfold" | "freetoken" | "radiance" | "flare" | "pico" | "basalt" | "vllm">}
+   * @returns {Promise<"lmstudio" | "ollama" | "ds4" | "sglang" | "exl3" | "rexl3" | "q27" | "ds41" | "tensorfold" | "freetoken" | "radiance" | "flare" | "pico" | "basalt" | "vllm">}
    */
   async _classifyOpenAIBackend(ownedBy, flareCard = false) {
     // An owned_by that is exactly an engine's own name is classified from the card alone: detection
@@ -1083,6 +1096,8 @@ export class LlmProbe {
     if (await this._probeIsSglang()) return "sglang";
     if (await this._probeIsExl3()) return "exl3";
     if (await this._probeIsQ27()) return "q27";
+    const ds41 = await this._probeIsDs41();
+    if (ds41 || (ds41 == null && this.backendType === "ds41")) return "ds41";
     if (await this._probeIsFlare()) return "flare";
     if (await this._probeIsFreeToken()) return "freetoken";
     return "vllm";
@@ -1244,6 +1259,28 @@ export class LlmProbe {
     return /(?:^|\n)q27_(?:decode_tokens_(?:processed_)?total|requests_total)(?:\{|\s)/m.test(
       String(body || "")
     );
+  }
+
+  /**
+   * Whether Prometheus /metrics exposes ds41_* series (ds41-serve: ds41-fast, janght-cuda);
+   * null when it could not be read or holds no samples, which says nothing about the engine.
+   * @returns {Promise<boolean | null>}
+   */
+  async _probeIsDs41() {
+    try {
+      const res = await this._fetch(`${this.baseUrl}/metrics`);
+      if (!res.ok) return null;
+      const txt = await res.text();
+      if (LlmProbe._metricsLookLikeDs41(txt)) return true;
+      return /^[a-zA-Z_:][\w:]*(?:\{[^}]*\})?\s+[\d.+-]/m.test(txt) ? false : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** @param {string} body */
+  static _metricsLookLikeDs41(body) {
+    return /(?:^|\n)ds41_emitted_tokens_total(?:\{|\s)/m.test(String(body || ""));
   }
 
   /**
@@ -1445,6 +1482,8 @@ export class LlmProbe {
         this.backendType = "radiance";
       }
     }
+
+    this._syncDs41Readings();
 
     if (this.backendType === "strata") {
       const res = await this._fetch(`${this.baseUrl}/metrics`, LLM_PROBE_TIMEOUT_MS, {
@@ -1809,6 +1848,7 @@ export class LlmProbe {
       this.backendType === "radiance" ||
       this.backendType === "ds4" ||
       this.backendType === "q27" ||
+      this.backendType === "ds41" ||
       this.backendType === "splash" ||
       this.backendType === "infernix" ||
       this.backendType === "sglang";
@@ -1824,13 +1864,22 @@ export class LlmProbe {
             LlmProbe._metricsLookLikeDs4(txt)
           ) {
             this.backendType = "ds4";
+            this._syncDs41Readings();
             this._applyDs4Metrics(txt, dtSec);
           } else if (
             this.backendType === "q27" ||
             LlmProbe._metricsLookLikeQ27(txt)
           ) {
             this.backendType = "q27";
+            this._syncDs41Readings();
             this._applyQ27Metrics(txt, dtSec);
+          } else if (
+            this.backendType === "ds41" ||
+            LlmProbe._metricsLookLikeDs41(txt)
+          ) {
+            this.backendType = "ds41";
+            this._syncDs41Readings();
+            this._applyDs41Metrics(txt, dtSec);
           } else if (
             this.backendType === "splash" ||
             LlmProbe._metricsLookLikeSplash(txt)
@@ -1862,6 +1911,8 @@ export class LlmProbe {
               }
             }
           }
+        } else if (this.backendType === "ds41") {
+          this._markDs41Unmeasured(`metrics endpoint answered ${metricsRes.status}`);
         } else if (this.backendType === "splash" || this.backendType === "infernix") {
           this._markUnmeasured(`metrics endpoint answered ${metricsRes.status}`);
         } else if (
@@ -1873,7 +1924,9 @@ export class LlmProbe {
           this.backendType = "vllm";
         }
       } catch {
-        if (this.backendType === "splash" || this.backendType === "infernix") {
+        if (this.backendType === "ds41") {
+          this._markDs41Unmeasured("metrics request failed");
+        } else if (this.backendType === "splash" || this.backendType === "infernix") {
           this._markUnmeasured("metrics request failed");
         } else if (
           (this.backendType == null || this.backendType === "vllm") &&
@@ -2258,6 +2311,66 @@ export class LlmProbe {
     const specAccept = this._getPromMetric(txt, "q27_spec_accept_ratio");
     this.mtpAcceptanceRate =
       specAccept != null ? Math.round(specAccept * 10000) / 10000 : null;
+  }
+
+  /**
+   * Apply ds41-serve (ds41-fast, janght-cuda) Prometheus /metrics.
+   *
+   * Decode tok/s is the delta of `ds41_emitted_tokens_total`. The server publishes no
+   * prompt-token counter and no slot total, so prefill and capacity stay unreported
+   * (`ds41_kv_used_tokens` is estimated from allocated pages, not tokens written).
+   * @param {string} txt
+   * @param {number} dtSec
+   */
+  _applyDs41Metrics(txt, dtSec) {
+    const read = (name) => {
+      const v = this._getPromMetric(txt, name);
+      return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+    };
+    const emitted = read("ds41_emitted_tokens_total");
+    if (emitted == null) {
+      this._markDs41Unmeasured("metrics had no ds41 token counters");
+      return;
+    }
+    const before = this._ds41Base;
+    let why = null;
+    if (this._seedNext) why = "re-seeding counters after an interruption";
+    else if (before == null) why = "no earlier sample to measure against";
+    else if (!(dtSec > 0 && dtSec < 10)) why = "no earlier sample within 10 s to measure against";
+    else if (emitted < before) why = "engine counters restarted";
+    this._seedNext = false;
+    this._ds41Base = emitted;
+    if (why) {
+      this._markUnmeasured(why, { reseed: false });
+    } else {
+      this.measurementValid = true;
+      this.measurementError = null;
+      this.generationTps = Math.round(((emitted - before) / dtSec) * 100) / 100;
+      this.prefillTps = 0;
+    }
+    this.totalOutputTokens = emitted;
+    this.requestsRunning = read("ds41_active_slots");
+    this.requestsWaiting = read("ds41_queue_depth");
+    this.slotsActive = this.requestsRunning ?? 0;
+
+    const drafted = read("ds41_draft_tokens_total");
+    const accepted = read("ds41_accepted_tokens_total");
+    this.mtpAcceptanceRate =
+      drafted && accepted != null ? Math.round((accepted / drafted) * 10000) / 10000 : null;
+  }
+
+  /** ds41-serve and the other engines publish different series: a switch either way starts clean. */
+  _syncDs41Readings() {
+    const isDs41 = this.backendType === "ds41";
+    if (isDs41 === this._ds41Readings) return;
+    this._ds41Readings = isDs41;
+    this._resetReadings();
+  }
+
+  /** No usable ds41-serve scrape: the rates and the request gauges are unknown. @param {string} reason */
+  _markDs41Unmeasured(reason) {
+    this._markUnmeasured(reason);
+    this.slotsActive = 0;
   }
 
   /**

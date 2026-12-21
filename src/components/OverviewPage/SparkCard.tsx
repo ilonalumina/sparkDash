@@ -310,6 +310,7 @@ function SparkCardImpl({
   const showTps = role !== "worker" && !!llm;
   const isStrata = llm?.backend === "strata";
   const isTensorFold = llm?.backend === "tensorfold";
+  const prefillUnreported = isTensorFold || llm?.backend === "ds41";
   // Pico publishes counters only on a front end that serves /metrics; without them a 0 is not a
   // measurement, so the card shows no figure rather than a measured-looking zero.
   const isPico = llm?.backend === "pico";
@@ -723,12 +724,12 @@ function SparkCardImpl({
                     <span className="ov-tps__dots" aria-hidden />
                     <small>{t("card.prefilling")}</small>
                   </div>
-                ) : isTensorFold && llm.prefillTps <= 0 && !completedPrefill ? (
+                ) : prefillUnreported && llm.prefillTps <= 0 && !completedPrefill ? (
                   <div className="big-num ov-tps__num" title={t("card.prefillNotMeasuredHelp")}>—</div>
                 ) : (
                   <div className="big-num ov-tps__num">{Math.round(llm.prefillTps).toLocaleString()}<small>{t("card.tokPerSecond")}</small></div>
                 )}
-                {isTensorFold && !completedPrefill && llm.prefillTps <= 0 && <small className="text-muted">{t("card.notMeasuredLive")}</small>}
+                {prefillUnreported && !completedPrefill && llm.prefillTps <= 0 && <small className="text-muted">{t("card.notMeasuredLive")}</small>}
                 {llm.measurementValid !== false && completedPrefill && (
                   <small className="text-muted" title={t("card.completedPrefillHelp")}>
                     {llm.prefillTpsSource === "completed-split"

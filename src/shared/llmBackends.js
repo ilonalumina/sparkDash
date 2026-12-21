@@ -15,6 +15,7 @@ export const BACKEND_LABELS = Object.freeze({
   exl3: "EXL3",
   rexl3: "REXL3",
   q27: "q27",
+  ds41: "ds41-serve",
   tensorfold: "TensorFold",
   freetoken: "FreeToken",
   radiance: "Radiance",

@@ -50,7 +50,8 @@ function LlmServerCard({
   const available = llm?.available === true;
   const backend = backendLabel(llm?.backend ?? null);
   const decode = llm?.generationTps ?? null;
-  const prefill = llm?.prefillTps ?? null;
+  // ds41-serve reports no prefill rate; its 0 is not a measurement.
+  const prefill = llm?.backend === "ds41" ? null : llm?.prefillTps ?? null;
   const kv = llm?.kvCacheUsage ?? null;
   const cache = llm?.prefixCacheHitRate ?? null;
   const running = llm?.slots?.running ?? llm?.requestsRunning ?? null;

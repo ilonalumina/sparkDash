@@ -409,6 +409,15 @@ test("an endpoint whose stats could not be read is up, flagged unmeasured, and e
   }
 });
 
+test("ds41 has no prefill counter: decode is exported, prefill is omitted", () => {
+  const head = gb10Head();
+  head.metrics.llm[0] = { ...head.metrics.llm[0], backend: "ds41" };
+  const ds = { unit: "spark-1", port: "8888", backend: "ds41" };
+  const families = parseExposition(renderPrometheusMetrics([head]));
+  assert.equal(valueOf(families, "sparkdash_llm_generation_tokens_per_second", ds), 41.5);
+  assert.equal(samplesOf(families, "sparkdash_llm_prefill_tokens_per_second", ds).length, 0);
+});
+
 test("LLM endpoints: rates, counters, and nothing invented for a down or silent engine", () => {
   const families = parseExposition(renderPrometheusMetrics([gb10Head(), multiGpuHost()]));
   const tf = { unit: "spark-1", port: "8888", backend: "tensorfold", model: "GLM-5.3-Flash-EXL3" };

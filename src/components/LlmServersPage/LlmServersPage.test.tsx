@@ -353,6 +353,19 @@ describe("LLM Servers view", () => {
     expect(container.textContent).toContain("Last served 2m ago");
   });
 
+  it("shows no prefill figure for ds41-serve, which reports none", async () => {
+    const spark = sparkWithEngine();
+    const base = spark.metrics.llm![0] as LlmMetrics;
+    spark.metrics.llm = [{ ...base, backend: "ds41", prefillTps: 0 }];
+    const list = render(<LlmServersPage sparks={[spark]} />).container;
+    const stats = [...list.querySelectorAll(".ls-card div")].map((el) => el.textContent);
+    expect(stats).toContain("—Prefill tok/s");
+    const detail = render(<LlmServerDetailPage sparkId="spark-1" sparks={[spark]} onBack={() => {}} />).container;
+    await flush();
+    const tile = [...detail.querySelectorAll(".ls-live-groups *")].map((el) => el.textContent);
+    expect(tile.some((s) => /^Prefill tok\/s—/.test(s ?? ""))).toBe(true);
+  });
+
   it("flags queue pressure and running/waiting slots", async () => {
     const spark = sparkWithEngine();
     const base = spark.metrics.llm![0] as LlmMetrics;

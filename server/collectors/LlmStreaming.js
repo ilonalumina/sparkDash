@@ -169,6 +169,11 @@ export async function readServerGenerationTokens(baseUrl, opts = {}) {
           /^q27_decode_tokens_total(?:\{[^}]*\})?\s+([\d.eE+-]+)\s*$/gm
         );
       if (q27 != null) return q27;
+      // ds41-serve (ds41-fast, janght-cuda): tokens emitted since server start.
+      const ds41 = fromSeries(
+        /^ds41_emitted_tokens_total(?:\{[^}]*\})?\s+([\d.eE+-]+)\s*$/gm
+      );
+      if (ds41 != null) return ds41;
       // NVIDIA Flare (Helios): committed generated tokens, counted from server start.
       const flare = fromSeries(
         /^flare_generated_tokens_total(?:\{[^}]*\})?\s+([\d.eE+-]+)\s*$/gm

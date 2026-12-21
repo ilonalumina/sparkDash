@@ -411,7 +411,7 @@ export function LlmLiveOverview({
         <MetricGroup title={t("llmServer.groups.throughput")}>
           <Metric
             label={t("llmServer.prefillTps")}
-            value={measured ? fmtNum(llm?.prefillTps) : "—"}
+            value={measured && llm?.backend !== "ds41" ? fmtNum(llm?.prefillTps) : "—"}
             hint={t("llmServer.prefillHint")}
           />
           {llm?.perStreamPrefillTps != null ? (

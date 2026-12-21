@@ -84,6 +84,12 @@ describe("kioskCard", () => {
     expect(kioskCard(s, null, null).rates).toEqual({ decode: "—", prefill: "—", decodeLive: false });
   });
 
+  it("shows ds41-serve's unpublished prefill rate as unknown, not as 0", () => {
+    const s = makeSpark("a");
+    Object.assign(s.metrics.llm[0], { backend: "ds41", generationTps: 35, prefillTps: 0 });
+    expect(kioskCard(s, null, null).rates).toEqual({ decode: "35.0", prefill: "—", decodeLive: true });
+  });
+
   it("gives a worker its live head's model, and says why when the head has none", () => {
     const head = { ...makeSpark("h"), role: "head" } as SparkSnapshot;
     head.metrics.llm[0].modelId = "DeepSeek-V4";

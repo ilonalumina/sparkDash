@@ -130,6 +130,14 @@ test("an offline unit is a gap, not zeros", () => {
   assert.equal(extractSample(gb10Snapshot({ online: false })), null);
 });
 
+test("ds41 has no prefill counter: decode is recorded, prefill is a gap", () => {
+  const snap = gb10Snapshot();
+  snap.metrics.llm = [{ available: true, backend: "ds41", generationTps: 80, prefillTps: 0 }];
+  const v = extractSample(snap);
+  assert.equal(v[llmKey(8888, "genTps")], 80);
+  assert.equal(v[llmKey(8888, "prefillTps")], undefined);
+});
+
 test("an LLM poll whose stats could not be read is a gap, not a zero rate", () => {
   const snap = gb10Snapshot();
   snap.metrics.llm = [{ available: true, measurementValid: false, generationTps: 0, prefillTps: 0, kvCacheUsage: 0.4 }];

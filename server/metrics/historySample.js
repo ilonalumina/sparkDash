@@ -149,7 +149,8 @@ export function extractSample(snapshot, isFresh = () => true) {
       // The endpoint answered but its stats could not be read: a gap, not a zero rate.
       if (entry.measurementValid === false) return;
       set(llmKey(port, "genTps"), entry.completedDecodeTps ?? entry.generationTps);
-      set(llmKey(port, "prefillTps"), entry.completedPrefillTps ?? entry.prefillTps);
+      // ds41-serve publishes no prompt-token counter, so its 0 is not a measurement.
+      if (entry.backend !== "ds41") set(llmKey(port, "prefillTps"), entry.completedPrefillTps ?? entry.prefillTps);
       if (finite(entry.kvCacheUsage)) {
         set(llmKey(port, "kvUsage"), Math.min(1, Math.max(0, entry.kvCacheUsage)));
       }
