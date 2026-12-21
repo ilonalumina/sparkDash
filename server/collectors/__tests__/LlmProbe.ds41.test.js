@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { LlmProbe } from "../LlmProbe.js";
 
-const metrics = ({ emitted = 100, kv = 2560, active = 1, queued = 0 } = {}) => `# TYPE ds41_draft_tokens_total counter
+const metrics = ({ emitted = 100, kv = 2560, active = 1, queued = 0, slots } = {}) => `# TYPE ds41_draft_tokens_total counter
 ds41_draft_tokens_total 200
 # TYPE ds41_accepted_tokens_total counter
 ds41_accepted_tokens_total 150
@@ -17,7 +17,7 @@ ds41_active_slots ${active}
 ds41_queue_depth ${queued}
 # TYPE ds41_kv_used_tokens gauge
 ds41_kv_used_tokens ${kv}
-`;
+${slots == null ? "" : `# TYPE ds41_max_slots gauge\nds41_max_slots ${slots}\n`}`;
 const newProbe = () => new LlmProbe({ lanIp: "localhost" }, 8080);
 /** `state.status` answers /metrics; "refused" throws as a dropped connection does. */
 const serve = (probe, state) => {
@@ -61,6 +61,17 @@ test("the first sample is unmeasured but reports requests and draft acceptance",
   assert.equal(probe.slotsTotal, 0);
   assert.equal(probe.totalOutputTokens, 100);
   assert.equal(probe.mtpAcceptanceRate, 0.75);
+});
+
+test("the slot total is ds41_max_slots, and unknown again when the build or the scrape lacks it", () => {
+  const probe = newProbe();
+  probe._applyDs41Metrics(metrics({ slots: 24 }), 2);
+  assert.equal(probe.slotsTotal, 24);
+  probe._applyDs41Metrics(metrics(), 2);
+  assert.equal(probe.slotsTotal, 0);
+  probe._applyDs41Metrics(metrics({ slots: 24 }), 2);
+  probe._applyDs41Metrics("# starting\n", 2);
+  assert.equal(probe.slotsTotal, 0);
 });
 
 test("decode is the emitted-token delta; KV growth is never a prefill rate", () => {

@@ -2317,8 +2317,8 @@ export class LlmProbe {
    * Apply ds41-serve (ds41-fast, janght-cuda) Prometheus /metrics.
    *
    * Decode tok/s is the delta of `ds41_emitted_tokens_total`. The server publishes no
-   * prompt-token counter and no slot total, so prefill and capacity stay unreported
-   * (`ds41_kv_used_tokens` is estimated from allocated pages, not tokens written).
+   * prompt-token counter, so prefill stays unreported (`ds41_kv_used_tokens` is estimated
+   * from allocated pages, not tokens written). Builds without `ds41_max_slots` name no capacity.
    * @param {string} txt
    * @param {number} dtSec
    */
@@ -2352,6 +2352,7 @@ export class LlmProbe {
     this.requestsRunning = read("ds41_active_slots");
     this.requestsWaiting = read("ds41_queue_depth");
     this.slotsActive = this.requestsRunning ?? 0;
+    this.slotsTotal = read("ds41_max_slots") ?? 0;
 
     const drafted = read("ds41_draft_tokens_total");
     const accepted = read("ds41_accepted_tokens_total");
@@ -2371,6 +2372,7 @@ export class LlmProbe {
   _markDs41Unmeasured(reason) {
     this._markUnmeasured(reason);
     this.slotsActive = 0;
+    this.slotsTotal = 0;
   }
 
   /**

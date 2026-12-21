@@ -18,4 +18,9 @@ it("shows ds41-serve's decode and requests, and no figure for the prefill it doe
   expect(container.textContent).toMatch(/Decode35\.0tok\/s/);
   expect(container.textContent).toMatch(/Prefill—no live sample/);
   expect(container.textContent).toContain("2 running · 0 queued");
+  expect(container.textContent).not.toContain("slots");
+
+  spark.metrics.llm[0].slotsTotal = 24;
+  const withTotal = render(<SparkCard spark={{ ...spark }} temperatureUnit="celsius" />).container;
+  expect(withTotal.textContent).toContain("2 running · 0 queued · 24 slots");
 });
