@@ -8,6 +8,7 @@ import { LLM_PROBE_TIMEOUT_MS } from "../config.js";
 import { classifyHostScope } from "../validate.js";
 import { llmProbeHost } from "./llmHost.js";
 import { openSshLlmTunnel } from "./llmTunnel.js";
+import { readDs41ServeSlots } from "./ds41Slots.js";
 import { applyThinkingFlags } from "./LlmStreaming.js";
 
 const FAIL_RESET_THRESHOLD = 3;
@@ -191,6 +192,8 @@ export class LlmProbe {
     this._tunnelOpening = false;
     /** Replaceable in tests. */
     this._openTunnel = openSshLlmTunnel;
+    this._readDs41ServeSlots = readDs41ServeSlots;
+    this._ds41ServeSlots = null;
     /** Probe of the engine behind a llama-swap on this port (see _probeLlamaSwap); null otherwise. */
     this._engineProbe = null;
     /** Builds that probe; replaceable in tests. */
@@ -2316,9 +2319,10 @@ export class LlmProbe {
   /**
    * Apply ds41-serve (ds41-fast, janght-cuda) Prometheus /metrics.
    *
-   * Decode tok/s is the delta of `ds41_emitted_tokens_total`. The server publishes no
+   * Decode tok/s is the delta of `ds41_emitted_tokens_total`. The server publishes no live
    * prompt-token counter, so prefill stays unreported (`ds41_kv_used_tokens` is estimated
-   * from allocated pages, not tokens written). Builds without `ds41_max_slots` name no capacity.
+   * from allocated pages, not tokens written). Builds without `ds41_max_slots` name no capacity;
+   * on the local host it is read from the server's command line instead.
    * @param {string} txt
    * @param {number} dtSec
    */
@@ -2340,7 +2344,9 @@ export class LlmProbe {
     else if (emitted < before) why = "engine counters restarted";
     this._seedNext = false;
     this._ds41Base = emitted;
+    const slots = read("ds41_max_slots");
     if (why) {
+      this._ds41ServeSlots = slots == null && this.spark.isLocal ? this._readDs41ServeSlots(this.port) : null;
       this._markUnmeasured(why, { reseed: false });
     } else {
       this.measurementValid = true;
@@ -2352,7 +2358,7 @@ export class LlmProbe {
     this.requestsRunning = read("ds41_active_slots");
     this.requestsWaiting = read("ds41_queue_depth");
     this.slotsActive = this.requestsRunning ?? 0;
-    this.slotsTotal = read("ds41_max_slots") ?? 0;
+    this.slotsTotal = slots ?? this._ds41ServeSlots ?? 0;
 
     const drafted = read("ds41_draft_tokens_total");
     const accepted = read("ds41_accepted_tokens_total");

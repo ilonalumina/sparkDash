@@ -74,6 +74,30 @@ test("the slot total is ds41_max_slots, and unknown again when the build or the 
   assert.equal(probe.slotsTotal, 0);
 });
 
+test("without ds41_max_slots, a local server's slot total comes from its command line", () => {
+  const probe = new LlmProbe({ lanIp: "localhost", isLocal: true }, 8080);
+  let slots = 4;
+  let reads = 0;
+  probe._readDs41ServeSlots = (port) => (reads++, port === 8080 ? slots : null);
+  probe._applyDs41Metrics(metrics(), 2);
+  assert.equal(probe.slotsTotal, 4);
+  probe._applyDs41Metrics(metrics({ emitted: 120 }), 2);
+  assert.equal(probe.slotsTotal, 4);
+  assert.equal(reads, 1);
+  slots = 8;
+  probe._applyDs41Metrics(metrics({ emitted: 5 }), 2);
+  assert.equal(probe.slotsTotal, 8);
+  probe._applyDs41Metrics(metrics({ emitted: 6, slots: 24 }), 2);
+  assert.equal(probe.slotsTotal, 24);
+});
+
+test("a remote server's command line is not looked up on this host", () => {
+  const probe = newProbe();
+  probe._readDs41ServeSlots = () => 4;
+  probe._applyDs41Metrics(metrics(), 2);
+  assert.equal(probe.slotsTotal, 0);
+});
+
 test("decode is the emitted-token delta; KV growth is never a prefill rate", () => {
   const probe = newProbe();
   probe._applyDs41Metrics(metrics(), 2);
